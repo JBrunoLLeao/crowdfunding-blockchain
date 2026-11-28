@@ -1,46 +1,26 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import AboutPage from "./components/AboutPage.jsx";
 import AdminPanel from "./components/AdminPanel.jsx";
-import CampaignCard from "./components/CampaignCard.jsx";
-import CampaignModal from "./components/CampaignModal.jsx";
+import CampaignPage from "./components/CampaignPage.jsx";
 import CreateCampaignForm from "./components/CreateCampaignForm.jsx";
 import Header from "./components/Header.jsx";
+import HomeView from "./components/HomeView.jsx";
+import SetupCard from "./components/SetupCard.jsx";
 import Toasts from "./components/Toasts.jsx";
 import { useCrowdfunding } from "./hooks/useCrowdfunding.js";
 import { useWallet } from "./hooks/useWallet.js";
-import { CHAINS } from "./lib/config.js";
+import { addressUrl, CHAINS, readPreferredChain, storePreferredChain } from "./lib/config.js";
 import { friendlyError } from "./lib/errors.js";
-import { formatEth, sameAddress, Status } from "./lib/format.js";
-
-const FILTERS = [
-  ["all", "Todas"],
-  ["active", "Ativas"],
-  ["success", "Meta atingida"],
-  ["ended", "Encerradas"],
-  ["mine", "Minhas"],
-];
-
-function matchesFilter(c, filter, account) {
-  switch (filter) {
-    case "active":
-      return c.status === Status.ACTIVE;
-    case "success":
-      return c.status === Status.SUCCESSFUL || c.status === Status.COMPLETED;
-    case "ended":
-      return c.status === Status.FAILED || c.status === Status.CANCELLED;
-    case "mine":
-      return sameAddress(c.creator, account);
-    default:
-      return true;
-  }
-}
+import { sameAddress } from "./lib/format.js";
+import { hrefFor, parseRoute } from "./lib/routes.js";
 
 function useToasts() {
   const [toasts, setToasts] = useState([]);
-  const dismiss = useCallback((id) => setToasts((t) => t.filter((x) => x.id !== id)), []);
+  const dismiss = useCallback((id) => setToasts((items) => items.filter((item) => item.id !== id)), []);
   const notify = useCallback(
     (type, text) => {
       const id = Date.now() + Math.random();
-      setToasts((t) => [...t.slice(-3), { id, type, text }]);
+      setToasts((items) => [...items.slice(-3), { id, type, text }]);
       setTimeout(() => dismiss(id), 6000);
     },
     [dismiss]
@@ -49,30 +29,42 @@ function useToasts() {
 }
 
 export default function App() {
+  const [preferredChainId, setPreferredChainId] = useState(readPreferredChain);
   const wallet = useWallet();
-  const cf = useCrowdfunding({ chainId: wallet.chainId, signer: wallet.signer });
+  const cf = useCrowdfunding({ chainId: wallet.chainId, signer: wallet.signer, preferredChainId });
   const { toasts, notify, dismiss } = useToasts();
-
-  const [view, setView] = useState("list");
-  const [filter, setFilter] = useState("all");
-  const [query, setQuery] = useState("");
-  const [selectedId, setSelectedId] = useState(null);
+  const [route, setRoute] = useState(() => parseRoute(window.location.hash));
   const [, setTick] = useState(0);
 
-  // Re-renderiza a cada 30s para atualizar as contagens regressivas
   useEffect(() => {
-    const timer = setInterval(() => setTick((t) => t + 1), 30_000);
+    const onHash = () => setRoute(parseRoute(window.location.hash));
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  useEffect(() => {
+    const timer = setInterval(() => setTick((value) => value + 1), 30_000);
     return () => clearInterval(timer);
   }, []);
 
-  // Hora da blockchain estimada (importante na rede local, onde o relógio pode ser adiantado)
-  const now = cf.chainNow
-    ? cf.chainNow + Math.floor((Date.now() - cf.fetchedAt) / 1000)
-    : Math.floor(Date.now() / 1000);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [route.name, route.id]);
 
+  const now = cf.chainNow ? cf.chainNow + Math.floor((Date.now() - cf.fetchedAt) / 1000) : Math.floor(Date.now() / 1000);
+  const chain = CHAINS[cf.activeChainId];
   const wrongNetwork = Boolean(wallet.account) && wallet.chainId !== cf.activeChainId;
   const canTransact = Boolean(wallet.account) && !wrongNetwork && Boolean(cf.address);
   const isOwner = Boolean(cf.meta) && sameAddress(cf.meta.owner, wallet.account);
+  const selected = route.name === "campaign" ? (cf.campaigns.find((item) => item.id === route.id) ?? null) : null;
+
+  useEffect(() => {
+    const base = "Fundo Aberto";
+    if (route.name === "about") document.title = `Sobre · ${base}`;
+    else if (route.name === "create") document.title = `Criar campanha · ${base}`;
+    else if (route.name === "campaign" && selected) document.title = `${selected.title} · ${base}`;
+    else document.title = `${base} · crowdfunding na Ethereum`;
+  }, [route.name, selected]);
 
   const connect = useCallback(async () => {
     try {
@@ -82,12 +74,22 @@ export default function App() {
     }
   }, [wallet, notify]);
 
-  const switchChain = useCallback(
+  const go = useCallback((next) => {
+    const href = hrefFor(next);
+    if ((window.location.hash || "#/") !== href) window.location.hash = href;
+    setRoute(parseRoute(href));
+  }, []);
+
+  const chooseChain = useCallback(
     async (id) => {
-      try {
-        await wallet.switchChain(id);
-      } catch (e) {
-        notify("error", friendlyError(e));
+      storePreferredChain(id);
+      setPreferredChainId(id);
+      if (wallet.account && wallet.chainId !== id) {
+        try {
+          await wallet.switchChain(id);
+        } catch (e) {
+          notify("error", friendlyError(e));
+        }
       }
     },
     [wallet, notify]
@@ -102,146 +104,140 @@ export default function App() {
       getContribution: cf.getContribution,
       notify,
       paused: cf.meta?.paused ?? false,
+      chainId: cf.activeChainId,
+      persistent: Boolean(chain?.persistent),
     }),
-    [wallet.account, canTransact, connect, cf.send, cf.getContribution, notify, cf.meta]
+    [wallet.account, canTransact, connect, cf.send, cf.getContribution, notify, cf.meta, cf.activeChainId, chain]
   );
 
-  const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return cf.campaigns.filter((c) => matchesFilter(c, filter, wallet.account) && (!q || c.title.toLowerCase().includes(q)));
-  }, [cf.campaigns, filter, query, wallet.account]);
-
-  const stats = useMemo(() => {
-    const raised = cf.campaigns.reduce((sum, c) => sum + c.totalRaised, 0n);
-    return {
-      total: cf.campaigns.length,
-      active: cf.campaigns.filter((c) => c.status === Status.ACTIVE).length,
-      raised,
-    };
-  }, [cf.campaigns]);
-
-  const selected = cf.campaigns.find((c) => c.id === selectedId) ?? null;
+  const showSetup = route.name !== "about" && !cf.loading && !cf.address;
+  const contractUrl = addressUrl(cf.activeChainId, cf.address);
 
   return (
     <>
       <Header
-        view={view}
-        setView={setView}
+        route={route.name}
+        go={go}
         isOwner={isOwner}
         wallet={wallet}
         wrongNetwork={wrongNetwork}
         activeChainId={cf.activeChainId}
         onConnect={connect}
-        onSwitch={switchChain}
+        onChooseChain={chooseChain}
       />
 
       <main className="container">
-        {!wallet.hasWallet && (
-          <p className="notice notice-warn">
-            Nenhuma carteira detectada. Você pode navegar pelas campanhas, mas precisa da{" "}
+        {!wallet.hasWallet && route.name !== "about" && (
+          <p className="notice">
+            Dá para olhar as campanhas sem carteira. Para criar ou apoiar, instale a{" "}
             <a href="https://metamask.io" target="_blank" rel="noreferrer">
               MetaMask
-            </a>{" "}
-            para criar campanhas ou contribuir.
+            </a>
+            .
           </p>
         )}
         {wallet.account && wallet.chainId !== null && !CHAINS[wallet.chainId] && (
           <p className="notice notice-warn">
-            Rede não suportada. Use {Object.values(CHAINS).map((c) => c.name).join(" ou ")}.
-          </p>
-        )}
-        {!cf.address && !cf.loading && (
-          <p className="notice notice-warn">
-            Contrato não implantado em {CHAINS[cf.activeChainId].name}. Rode <code>npm run deploy:local</code> (ou{" "}
-            <code>deploy:sepolia</code>) na raiz do projeto.
+            A carteira está numa rede que este app não usa. Escolha Sepolia ou Local no topo.
           </p>
         )}
         {cf.error && (
           <p className="notice notice-error">
             {cf.error}{" "}
-            <button className="link" onClick={() => cf.refresh()}>
+            <button className="link" type="button" onClick={() => cf.refresh()}>
               Tentar novamente
             </button>
           </p>
         )}
         {cf.meta?.paused && (
-          <p className="notice notice-warn">⏸ O contrato está pausado: novas campanhas e contribuições estão bloqueadas.</p>
+          <p className="notice notice-warn">O contrato está pausado: novas campanhas e apoios estão bloqueados.</p>
         )}
 
-        {view === "list" && (
-          <>
-            <section className="hero">
-              <h1>
-                Financie ideias, <span className="grad">sem intermediários</span>.
-              </h1>
-              <p className="muted">
-                Crowdfunding “tudo ou nada” na Ethereum: se a meta não for atingida, o dinheiro volta para quem apoiou.
-              </p>
-              <div className="stats-row">
-                <div className="stat">
-                  <strong>{stats.total}</strong>
-                  <span className="muted small">campanhas</span>
-                </div>
-                <div className="stat">
-                  <strong>{stats.active}</strong>
-                  <span className="muted small">ativas</span>
-                </div>
-                <div className="stat">
-                  <strong>{formatEth(stats.raised)} ETH</strong>
-                  <span className="muted small">arrecadados</span>
-                </div>
-              </div>
-            </section>
+        {showSetup && <SetupCard chainId={cf.activeChainId} onChooseChain={chooseChain} />}
 
-            <div className="toolbar">
-              <div className="tabs">
-                {FILTERS.map(([key, label]) => (
-                  <button key={key} className={`tab${filter === key ? " active" : ""}`} onClick={() => setFilter(key)}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <input
-                className="input search"
-                placeholder="Buscar por título…"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
+        {!showSetup && route.name === "list" && (
+          <HomeView
+            campaigns={cf.campaigns}
+            loading={cf.loading}
+            now={now}
+            account={wallet.account}
+            getContribution={cf.getContribution}
+            onOpen={(id) => go({ name: "campaign", id })}
+            onCreate={() => go({ name: "create" })}
+            onConnect={connect}
+            persistent={Boolean(chain?.persistent)}
+            chainName={chain?.name ?? "rede"}
+          />
+        )}
+
+        {!showSetup && route.name === "create" && (
+          <CreateCampaignForm
+            ctx={ctx}
+            feeBps={cf.meta?.feeBps}
+            onCreated={(id) => go(id ? { name: "campaign", id } : { name: "list" })}
+          />
+        )}
+
+        {!showSetup && route.name === "campaign" &&
+          (cf.loading && !selected ? (
+            <p className="muted center">Abrindo a campanha…</p>
+          ) : !selected ? (
+            <div className="empty">
+              <p>Essa campanha não está neste contrato.</p>
+              <button className="btn btn-primary" type="button" onClick={() => go({ name: "list" })}>
+                Ver campanhas
+              </button>
             </div>
+          ) : (
+            <CampaignPage
+              campaign={selected}
+              now={now}
+              ctx={ctx}
+              onBack={() => go({ name: "list" })}
+              getUpdates={cf.getUpdates}
+              getSupporters={cf.getSupporters}
+            />
+          ))}
 
-            {cf.loading && cf.campaigns.length === 0 ? (
-              <p className="muted center">Carregando campanhas…</p>
-            ) : visible.length === 0 ? (
-              <div className="empty">
-                <p>Nenhuma campanha encontrada.</p>
-                <button className="btn btn-primary" onClick={() => setView("create")}>
-                  Criar a primeira campanha
-                </button>
-              </div>
-            ) : (
-              <div className="grid">
-                {visible.map((c) => (
-                  <CampaignCard key={c.id} campaign={c} now={now} onOpen={setSelectedId} />
-                ))}
-              </div>
-            )}
-          </>
+        {route.name === "about" && (
+          <AboutPage persistent={Boolean(chain?.persistent)} onCreate={() => go({ name: "create" })} />
         )}
 
-        {view === "create" && (
-          <CreateCampaignForm ctx={ctx} feeBps={cf.meta?.feeBps} onCreated={() => setView("list")} />
-        )}
-
-        {view === "admin" && isOwner && cf.meta && <AdminPanel key={cf.meta.feeBps} meta={cf.meta} ctx={ctx} />}
+        {!showSetup && route.name === "admin" &&
+          (isOwner && cf.meta ? (
+            <AdminPanel key={cf.meta.feeBps} meta={cf.meta} ctx={ctx} />
+          ) : (
+            <div className="empty">
+              <p>Só a carteira administradora do contrato entra aqui.</p>
+            </div>
+          ))}
       </main>
-
-      {selected && <CampaignModal campaign={selected} now={now} ctx={ctx} onClose={() => setSelectedId(null)} />}
 
       <Toasts toasts={toasts} onDismiss={dismiss} />
 
       <footer className="footer">
-        Projeto educacional, não auditado. Use apenas redes de teste. Contrato:{" "}
-        <code>{cf.address ?? "não implantado"}</code>
+        <div className="footer-inner">
+          <div>
+            <strong className="brand-name">Fundo Aberto</strong>
+            <p>
+              Projeto educacional, não auditado. Use a Sepolia ou a rede local. Não envie ETH da rede principal.
+            </p>
+          </div>
+          <div className="footer-links">
+            <button className="link" type="button" onClick={() => go({ name: "about" })}>
+              Sobre
+            </button>
+            <span className="muted">{chain?.name}</span>
+            {cf.address &&
+              (contractUrl ? (
+                <a href={contractUrl} target="_blank" rel="noreferrer">
+                  Ver contrato
+                </a>
+              ) : (
+                <code>{cf.address}</code>
+              ))}
+          </div>
+        </div>
       </footer>
     </>
   );

@@ -74,5 +74,60 @@ export function coverGradient(id) {
 }
 
 export function byteLength(text) {
-  return new TextEncoder().encode(text).length;
+  return new TextEncoder().encode(text ?? "").length;
+}
+
+/** Limites do contrato, em bytes. */
+export const LIMITS = {
+  title: 100,
+  description: 2000,
+  image: 300,
+  location: 80,
+  beneficiary: 80,
+  update: 280,
+  updates: 12,
+  gallery: 3,
+};
+
+/** Índice gravado no contrato. A ordem não pode mudar. */
+export const CATEGORIES = [
+  { id: 0, label: "Comunidade", blurb: "Bairro, coletivo, mutirão" },
+  { id: 1, label: "Educação", blurb: "Estudo, oficina, biblioteca" },
+  { id: 2, label: "Saúde", blurb: "Cuidado e tratamento" },
+  { id: 3, label: "Criativo", blurb: "Arte, música, jogo, filme" },
+  { id: 4, label: "Meio ambiente", blurb: "Natureza e clima" },
+  { id: 5, label: "Emergência", blurb: "Ajuda que não pode esperar" },
+  { id: 6, label: "Animais", blurb: "Resgate e cuidado" },
+  { id: 7, label: "Outros", blurb: "Uma causa à parte" },
+];
+
+export function categoryById(id) {
+  return CATEGORIES.find((item) => item.id === Number(id)) ?? CATEGORIES[7];
+}
+
+/** Capa e fotos extras, sem repetir o mesmo link. */
+export function campaignImages(campaign) {
+  const raw = [campaign?.imageUrl, ...(campaign?.gallery ?? [])];
+  const seen = new Set();
+  const images = [];
+  for (const url of raw) {
+    const clean = (url || "").trim();
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    images.push(clean);
+  }
+  return images;
+}
+
+export function backerLabel(count) {
+  const n = Number(count) || 0;
+  if (n === 0) return "Ninguém apoiou ainda";
+  if (n === 1) return "1 pessoa apoiou";
+  return `${n} pessoas apoiaram`;
+}
+
+export function excerpt(text, max = 180) {
+  const clean = (text || "").replace(/\s+/g, " ").trim();
+  if (clean.length <= max) return clean;
+  return `${clean.slice(0, max).trim()}…`;
 }

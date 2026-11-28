@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrowserProvider, Contract, JsonRpcProvider } from "ethers";
-import { abi, CHAINS, DEFAULT_CHAIN_ID, getContractAddress } from "../lib/config";
+import { abi, CHAINS, DEFAULT_CHAIN_ID, deploymentBlock, getContractAddress } from "../lib/config";
 
 const PAGE_SIZE = 50;
 const POLL_MS = 15_000;
@@ -17,15 +17,27 @@ function normalize(c) {
     deadline: Number(c.deadline),
     feeBps: Number(c.feeBps),
     status: Number(c.status),
+    backerCount: Number(c.backerCount ?? 0),
+    category: Number(c.category ?? 0),
+    location: c.location || "",
+    beneficiary: c.beneficiary || "",
+    gallery: [c.gallery1, c.gallery2, c.gallery3].map((url) => url || ""),
+    updateCount: Number(c.updateCount ?? 0),
   };
 }
 
 /**
- * Camada de dados do app: lê o contrato (mesmo sem carteira, via RPC público)
+ * Camada de dados do app: lê o contrato (mesmo sem carteira, via RPC)
  * e expõe `send` para transações assinadas pela carteira.
+ * `preferredChainId` escolhe a rede da leitura, independente da carteira.
  */
-export function useCrowdfunding({ chainId, signer }) {
-  const activeChainId = chainId && CHAINS[chainId] ? chainId : DEFAULT_CHAIN_ID;
+export function useCrowdfunding({ chainId, signer, preferredChainId }) {
+  const activeChainId =
+    preferredChainId && CHAINS[preferredChainId]
+      ? preferredChainId
+      : chainId && CHAINS[chainId]
+        ? chainId
+        : DEFAULT_CHAIN_ID;
   const address = getContractAddress(activeChainId);
   const walletOnActiveChain = typeof window !== "undefined" && Boolean(window.ethereum) && chainId === activeChainId;
 
@@ -46,6 +58,17 @@ export function useCrowdfunding({ chainId, signer }) {
     chainNow: 0,
     fetchedAt: 0,
   });
+  const seenChain = useRef(activeChainId);
+  if (seenChain.current !== activeChainId) {
+    seenChain.current = activeChainId;
+    setState((current) => ({
+      ...current,
+      campaigns: [],
+      meta: null,
+      loading: true,
+      error: null,
+    }));
+  }
 
   const refresh = useCallback(
     async ({ silent = false } = {}) => {
@@ -69,7 +92,7 @@ export function useCrowdfunding({ chainId, signer }) {
           provider.getBlock("latest"),
         ]);
         setState({
-          campaigns: all.reverse(), // mais recentes primeiro
+          campaigns: all.reverse(),
           meta: { owner, feeBps: Number(feeBps), accruedFees, paused },
           loading: false,
           error: null,
@@ -100,13 +123,42 @@ export function useCrowdfunding({ chainId, signer }) {
     [readContract]
   );
 
+  const getUpdates = useCallback(
+    async (id) => {
+      if (!readContract) return [];
+      const rows = await readContract.getUpdates(id);
+      return [...rows].map((row) => ({ timestamp: Number(row.timestamp), message: row.message }));
+    },
+    [readContract]
+  );
+
+  /** Soma os eventos de apoio. Se o RPC recusar o histórico, devolve lista vazia. */
+  const getSupporters = useCallback(
+    async (id) => {
+      if (!readContract) return [];
+      const fromBlock = deploymentBlock(activeChainId);
+      const events = await readContract.queryFilter(readContract.filters.Contributed(id), fromBlock);
+      const totals = new Map();
+      for (const event of events) {
+        const who = event.args.backer;
+        totals.set(who, (totals.get(who) ?? 0n) + event.args.amount);
+      }
+      return [...totals.entries()]
+        .map(([backer, amount]) => ({ address: backer, amount }))
+        .sort((a, b) => (a.amount === b.amount ? 0 : a.amount > b.amount ? -1 : 1));
+    },
+    [readContract, activeChainId]
+  );
+
   /** Envia uma transação (ex.: send("contribute", [id], { value })) e aguarda a confirmação. */
   const send = useCallback(
     async (method, args = [], overrides = {}) => {
       if (!signer) throw new Error("Conecte sua carteira primeiro.");
       if (!address || chainId !== activeChainId) throw new Error("Carteira na rede errada.");
       const contract = new Contract(address, abi, signer);
-      const tx = await contract[method](...args, overrides);
+      const fn = contract.getFunction(method);
+      const tx =
+        overrides && Object.keys(overrides).length > 0 ? await fn(...args, overrides) : await fn(...args);
       const receipt = await tx.wait();
       await refresh({ silent: true });
       return receipt;
@@ -114,5 +166,14 @@ export function useCrowdfunding({ chainId, signer }) {
     [signer, address, chainId, activeChainId, refresh]
   );
 
-  return { ...state, address, activeChainId, refresh, send, getContribution };
+  return {
+    ...state,
+    address,
+    activeChainId,
+    refresh,
+    send,
+    getContribution,
+    getUpdates,
+    getSupporters,
+  };
 }

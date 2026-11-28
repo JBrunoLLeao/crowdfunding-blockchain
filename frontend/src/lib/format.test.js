@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Status, byteLength, coverGradient, formatEth, progressPercent, safeImageUrl, sameAddress, shortAddress, timeLeft } from "./format";
+import { Status, backerLabel, byteLength, campaignImages, categoryById, coverGradient, excerpt, formatEth, progressPercent, safeImageUrl, sameAddress, shortAddress, timeLeft } from "./format";
 
 const ETH = 10n ** 18n;
 
@@ -62,5 +62,17 @@ describe("utilitários", () => {
     expect(coverGradient(1)).toBe(coverGradient(1));
     expect(coverGradient(1)).not.toBe(coverGradient(2));
     expect(Status.COMPLETED).toBe(4);
+  });
+  it("nomeia categoria, apoios e fotos sem repetir", () => {
+    expect(categoryById(1).label).toBe("Educação");
+    expect(categoryById(99).label).toBe("Outros");
+    expect(backerLabel(0)).toMatch(/Ninguém/);
+    expect(backerLabel(1)).toBe("1 pessoa apoiou");
+    expect(backerLabel(2)).toBe("2 pessoas apoiaram");
+    expect(excerpt("a".repeat(20), 10)).toBe("aaaaaaaaaa…");
+    expect(campaignImages({ imageUrl: " https://a ", gallery: ["https://a", "", "https://b"] })).toEqual([
+      "https://a",
+      "https://b",
+    ]);
   });
 });
