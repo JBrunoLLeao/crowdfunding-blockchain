@@ -3,6 +3,7 @@
 # Crowdfunding Blockchain
 
 **Plataforma descentralizada de financiamento coletivo ("tudo ou nada") na rede Ethereum.**
+A interface se chama **Fundo Aberto**.
 
 Smart Contract em Solidity · Hardhat · Frontend React + MetaMask
 
@@ -19,8 +20,8 @@ Smart Contract em Solidity · Hardhat · Frontend React + MetaMask
 O sistema elimina intermediários financeiros por meio de um contrato inteligente (`Crowdfunding.sol`) que atua como custodiante dos fundos até o encerramento de cada campanha.
 
 ### Fluxo de Estados da Campanha
-1. **Criação (`Active`):** Qualquer usuário cria uma campanha definindo título, meta em ETH e duração (1 a 90 dias). A taxa da plataforma vigente no momento (máx. 5%) fica congelada para aquela campanha.
-2. **Arrecadação:** Apoiadores enviam ETH diretamente para o contrato enquanto o prazo estiver aberto.
+1. **Criação (`Active`):** Qualquer usuário cria uma campanha com título, história, categoria, local, beneficiário, capa, até 3 fotos, meta em ETH e duração (1 a 90 dias). A taxa da plataforma vigente no momento (máx. 5%) fica congelada para aquela campanha. O criador pode publicar até 12 atualizações curtas, também no contrato.
+2. **Arrecadação:** Apoiadores enviam ETH diretamente para o contrato enquanto o prazo estiver aberto. Cada carteira entra uma vez na contagem de apoiadores.
 3. **Encerramento:**
    - **Meta atingida após o prazo (`Successful` → `Completed`):** O criador saca o valor arrecadado (descontada a taxa da plataforma).
    - **Meta não atingida após o prazo (`Failed`):** Cada apoiador solicita o reembolso integral da sua contribuição.
@@ -85,8 +86,10 @@ npm run seed
 npm run frontend:dev
 ```
 
+A interface abre na **Sepolia**. Para ver as campanhas locais, escolha **Local** no seletor de rede, no topo da página.
+
 ### 3. Conectando a MetaMask
-1. Na interface web, clique em **Trocar rede** (ou adicione manualmente: RPC `http://127.0.0.1:8545`, Chain ID `31337`, Símbolo `ETH`).
+1. Na interface web, escolha **Local** e conecte a carteira (ou adicione manualmente: RPC `http://127.0.0.1:8545`, Chain ID `31337`, Símbolo `ETH`).
 2. Importe uma das **Private Keys** exibidas no Terminal 1 na MetaMask *(a conta `#0` é a administradora do contrato)*.
 3. **Simulando o fim dos prazos:** Para testar saques e reembolsos sem esperar dias reais, avance o relógio da blockchain local:
    ```bash
@@ -97,15 +100,31 @@ npm run frontend:dev
 
 ## Deploy em Testnet (Sepolia)
 
-1. Copie `.env.example` para `.env` e preencha `SEPOLIA_RPC_URL`, `PRIVATE_KEY` e `ETHERSCAN_API_KEY`.
-2. Execute o deploy com verificação automática:
+Na Sepolia as campanhas ficam gravadas. Fechar o navegador ou desligar o computador não apaga o que já foi criado.
+
+1. Copie `.env.example` para `.env`.
+2. Coloque em `PRIVATE_KEY` a chave de uma carteira **só de teste** (com ou sem `0x`). Não use a carteira da rede principal.
+3. Peça ETH de teste: [Alchemy](https://www.alchemy.com/faucets/ethereum-sepolia) ou [Google Cloud](https://cloud.google.com/application/web3/faucet/ethereum/sepolia).
+4. Confira a conexão e o saldo:
+   ```bash
+   npm run sepolia:status
+   ```
+5. Implante o contrato. O endereço entra sozinho na interface:
    ```bash
    npm run deploy:sepolia
    ```
-3. Inicie o frontend apontando para a Sepolia (`Chain ID 11155111`):
+6. Abra o frontend e deixe a rede em **Sepolia**:
    ```bash
-   VITE_DEFAULT_CHAIN_ID=11155111 npm run frontend:dev
+   npm run frontend:dev
    ```
+
+`SEPOLIA_RPC_URL` é opcional: sem ela, o Hardhat usa um RPC público. `ETHERSCAN_API_KEY` só serve para publicar o código-fonte no explorador.
+
+Um segundo deploy cria outro contrato e a interface passa a apontar para ele. As campanhas antigas continuam no endereço anterior, fora da tela. O script recusa esse segundo deploy, a menos que você peça de propósito:
+
+```powershell
+$env:CONFIRM_REDEPLOY="sim"; npm run deploy:sepolia
+```
 
 ---
 
@@ -113,8 +132,8 @@ npm run frontend:dev
 
 | Categoria | Funções Principais |
 |---|---|
-| **Usuários** | `createCampaign(...)`, `contribute(id)`, `withdraw(id)`, `refund(id)`, `cancelCampaign(id)` |
-| **Leitura** | `getCampaign(id)`, `getCampaigns(offset, limit)`, `getStatus(id)`, `contributions(id, user)` |
+| **Usuários** | `createCampaign(...)` (simples ou com ficha), `contribute(id)`, `withdraw(id)`, `refund(id)`, `cancelCampaign(id)`, `postUpdate(id, texto)` |
+| **Leitura** | `getCampaign(id)`, `getCampaigns(offset, limit)`, `getStatus(id)`, `getUpdates(id)`, `contributions(id, user)` |
 | **Admin (`owner`)** | `setFeeBps(newFee)`, `withdrawFees(to)`, `pause()`, `unpause()` |
 
 ---

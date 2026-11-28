@@ -1,5 +1,11 @@
 # Changelog
 
+## Não publicado
+
+- Campanha com categoria, local, beneficiário, capa, até 3 fotos e atualizações gravadas no contrato.
+- Interface Fundo Aberto: página da campanha, sobre, categorias e rede Sepolia como padrão.
+- Deploy na Sepolia com checagem de saldo e trava contra um segundo deploy acidental.
+
 ## 2.0.0
 
 ### Contrato

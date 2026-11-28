@@ -46,8 +46,9 @@ O status **não é armazenado**: é calculado em `_status()` a partir de `cancel
 
 | Ação | Quem | Quando |
 |---|---|---|
-| `createCampaign` | qualquer um | contrato não pausado |
-| `contribute` | qualquer um | campanha `Active`, contrato não pausado |
+| `createCampaign` | qualquer um | contrato não pausado. A versão com ficha grava categoria, local, beneficiário e até 3 fotos |
+| `contribute` | qualquer um | campanha `Active`, contrato não pausado. O primeiro apoio de cada carteira incrementa `backerCount` |
+| `postUpdate` | criador | campanha não cancelada, até 12 recados de 280 bytes. Funciona mesmo com o contrato pausado |
 | `cancelCampaign` | criador | campanha `Active` |
 | `withdraw` | criador | `Successful` (sempre, mesmo pausado) |
 | `refund` | apoiador | `Failed` ou `Cancelled` (sempre, mesmo pausado) |
@@ -82,6 +83,6 @@ deployments/          Endereços implantados por rede (localhost é ignorado pel
 frontend/src/
   contracts/          abi.json + deployments.json (gerados pelos scripts)
   hooks/              useWallet, useCrowdfunding
-  components/         Header, CampaignCard, CampaignModal, CreateCampaignForm, AdminPanel…
+  components/         Header, CampaignCard, CampaignPage, CreateCampaignForm, AboutPage, AdminPanel…
   lib/                config, format, errors (+ testes Vitest)
 ```
