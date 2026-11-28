@@ -42,15 +42,18 @@ function saveDeployment(info) {
   fs.writeFileSync(file, JSON.stringify(all, null, 2) + "\n");
 }
 
+function loadDeployment(networkName) {
+  return readJson(path.join(ROOT, "deployments", `${networkName}.json`), null);
+}
+
 /** Endereço do contrato: variável CONTRACT_ADDRESS ou deployments/<rede>.json. */
 function getDeployedAddress() {
   if (process.env.CONTRACT_ADDRESS) return process.env.CONTRACT_ADDRESS;
-  const file = path.join(ROOT, "deployments", `${hre.network.name}.json`);
-  const info = readJson(file, null);
-  if (!info) {
+  const info = loadDeployment(hre.network.name);
+  if (!info?.address) {
     throw new Error(`Nenhum deploy encontrado para a rede "${hre.network.name}". Rode o deploy antes.`);
   }
   return info.address;
 }
 
-module.exports = { exportAbi, saveDeployment, getDeployedAddress };
+module.exports = { exportAbi, saveDeployment, getDeployedAddress, loadDeployment };
