@@ -11,7 +11,7 @@
 | Fundos presos por falha de transferência | Padrão *pull*: se o criador for um contrato que rejeita ETH, só ele é afetado (`TransferFailed`); os demais fluxos seguem normais. |
 | Admin malicioso | Teto de 5% na taxa, taxa congelada por campanha, pausa que **não** bloqueia saques/reembolsos, `Ownable2Step`. O owner **não** tem acesso aos fundos das campanhas, apenas às taxas acumuladas. |
 | Envio acidental de ETH | O contrato não tem `receive`/`fallback`: transferências diretas revertem. |
-| Dados gigantes (custo/DoS de leitura) | Limites de 100 / 2000 / 300 bytes para título / descrição / URL de imagem. |
+| Dados gigantes (custo/DoS de leitura) | Limites: título 100, descrição 2000, cada URL 300, local e beneficiário 80, atualização 280 (máximo 12), galeria de 3 URLs. |
 | Conteúdo malicioso no frontend | React escapa textos; URLs de imagem só aceitam `http(s)`/`ipfs` (`safeImageUrl`), com `referrerPolicy="no-referrer"`. |
 
 ## Invariante testada

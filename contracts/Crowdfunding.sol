@@ -11,12 +11,14 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
  * @notice Plataforma de crowdfunding descentralizada no modelo "tudo ou nada".
  *
  *  Fluxo:
- *   1. Um criador abre uma campanha com meta (wei) e prazo (1 a 90 dias).
+ *   1. Um criador abre uma campanha com meta (wei), prazo (1 a 90 dias) e uma ficha:
+ *      categoria, local, beneficiário, capa e até 3 fotos.
  *   2. Qualquer pessoa contribui com ETH enquanto a campanha estiver ativa.
- *   3. Ao fim do prazo:
+ *   3. O criador pode publicar até 12 atualizações curtas, gravadas no contrato.
+ *   4. Ao fim do prazo:
  *        - meta atingida  -> o criador saca (descontada a taxa da plataforma);
  *        - meta não atingida -> cada apoiador recupera sua contribuição.
- *   4. O criador pode CANCELAR uma campanha ativa; todos os apoiadores são reembolsados.
+ *   5. O criador pode CANCELAR uma campanha ativa; todos os apoiadores são reembolsados.
  *
  * @dev Princípios de projeto:
  *  - Pull over push: o contrato nunca envia ETH automaticamente; cada parte saca o que é seu.
@@ -39,18 +41,46 @@ contract Crowdfunding is Ownable2Step, Pausable, ReentrancyGuard {
         Completed   // meta atingida e fundos já sacados pelo criador
     }
 
-    /// @dev Armazenamento: os 5 primeiros campos ocupam um único slot de 32 bytes.
+    /// @dev Slot 0: criador, prazo, taxa e flags. Slot 1: apoiadores e categoria.
     struct Campaign {
         address creator;     // 20 bytes
         uint64 deadline;     //  8 bytes - timestamp de encerramento
         uint16 feeBps;       //  2 bytes - taxa congelada (basis points)
         bool withdrawn;      //  1 byte
         bool cancelled;      //  1 byte
+        uint32 backerCount;  // endereços distintos que já contribuíram
+        uint8 category;      // índice fixo (0 a CATEGORY_COUNT - 1)
         uint256 goal;        // meta em wei
         uint256 totalRaised; // total arrecadado em wei
         string title;
         string description;
         string imageUrl;
+        string location;
+        string beneficiary;
+        string gallery1;
+        string gallery2;
+        string gallery3;
+    }
+
+    /// @notice Recado do criador, gravado no contrato.
+    struct Update {
+        uint64 timestamp;
+        string message;
+    }
+
+    /// @notice Dados enviados na criação completa. Um struct evita estourar a pilha do compilador.
+    struct CampaignDraft {
+        string title;
+        string description;
+        string imageUrl;
+        string location;
+        string beneficiary;
+        string gallery1;
+        string gallery2;
+        string gallery3;
+        uint8 category;
+        uint256 goal;
+        uint256 durationInSeconds;
     }
 
     /// @dev Estrutura de leitura (inclui id e status calculado) pensada para o frontend.
@@ -65,6 +95,14 @@ contract Crowdfunding is Ownable2Step, Pausable, ReentrancyGuard {
         uint256 deadline;
         uint256 feeBps;
         Status status;
+        uint256 backerCount;
+        uint256 category;
+        string location;
+        string beneficiary;
+        string gallery1;
+        string gallery2;
+        string gallery3;
+        uint256 updateCount;
     }
 
     // ---------------------------------------------------------------------
@@ -77,6 +115,12 @@ contract Crowdfunding is Ownable2Step, Pausable, ReentrancyGuard {
     uint256 public constant MAX_TITLE_LENGTH = 100;
     uint256 public constant MAX_DESCRIPTION_LENGTH = 2000;
     uint256 public constant MAX_IMAGE_URL_LENGTH = 300;
+    uint256 public constant MAX_LOCATION_LENGTH = 80;
+    uint256 public constant MAX_BENEFICIARY_LENGTH = 80;
+    uint256 public constant MAX_UPDATE_LENGTH = 280;
+    uint256 public constant MAX_UPDATES = 12;
+    uint256 public constant MAX_GALLERY = 3;
+    uint8 public constant CATEGORY_COUNT = 8;
     uint256 private constant BPS_DENOMINATOR = 10_000;
 
     /// @notice Quantidade de campanhas criadas (ids de 1 até campaignCount).
@@ -93,6 +137,8 @@ contract Crowdfunding is Ownable2Step, Pausable, ReentrancyGuard {
     /// @notice campaignId => apoiador => valor contribuído (wei)
     mapping(uint256 => mapping(address => uint256)) public contributions;
 
+    mapping(uint256 => Update[]) private _updates;
+
     // ---------------------------------------------------------------------
     // Eventos
     // ---------------------------------------------------------------------
@@ -102,9 +148,11 @@ contract Crowdfunding is Ownable2Step, Pausable, ReentrancyGuard {
         address indexed creator,
         string title,
         uint256 goal,
-        uint256 deadline
+        uint256 deadline,
+        uint8 category
     );
     event Contributed(uint256 indexed id, address indexed backer, uint256 amount);
+    event UpdatePosted(uint256 indexed id, address indexed creator, string message);
     event Withdrawn(uint256 indexed id, address indexed creator, uint256 amount, uint256 fee);
     event Refunded(uint256 indexed id, address indexed backer, uint256 amount);
     event CampaignCancelled(uint256 indexed id, address indexed creator);
@@ -122,6 +170,12 @@ contract Crowdfunding is Ownable2Step, Pausable, ReentrancyGuard {
     error TitleTooLong();
     error DescriptionTooLong();
     error ImageUrlTooLong();
+    error InvalidCategory();
+    error LocationTooLong();
+    error BeneficiaryTooLong();
+    error EmptyUpdate();
+    error UpdateTooLong();
+    error TooManyUpdates();
     error CampaignEnded();
     error CampaignStillActive();
     error CampaignIsCancelled();
@@ -156,13 +210,8 @@ contract Crowdfunding is Ownable2Step, Pausable, ReentrancyGuard {
     // ---------------------------------------------------------------------
 
     /**
-     * @notice Cria uma nova campanha.
-     * @param title Título (1 a 100 bytes).
-     * @param description Descrição, ou URI (ipfs://...) com mais detalhes (até 2000 bytes).
-     * @param imageUrl URL da imagem de capa (opcional, até 300 bytes).
-     * @param goal Meta em wei (> 0). Ex.: 5 ether = 5e18.
-     * @param durationInSeconds Duração entre MIN_DURATION e MAX_DURATION.
-     * @return id Identificador da campanha criada.
+     * @notice Cria uma campanha simples (categoria Comunidade, sem fotos extras).
+     * @dev Atalho para testes e integrações antigas. A interface usa a versão com ficha.
      */
     function createCampaign(
         string calldata title,
@@ -171,27 +220,26 @@ contract Crowdfunding is Ownable2Step, Pausable, ReentrancyGuard {
         uint256 goal,
         uint256 durationInSeconds
     ) external whenNotPaused returns (uint256 id) {
-        if (bytes(title).length == 0) revert EmptyTitle();
-        if (bytes(title).length > MAX_TITLE_LENGTH) revert TitleTooLong();
-        if (bytes(description).length > MAX_DESCRIPTION_LENGTH) revert DescriptionTooLong();
-        if (bytes(imageUrl).length > MAX_IMAGE_URL_LENGTH) revert ImageUrlTooLong();
-        if (goal == 0) revert InvalidGoal();
-        if (durationInSeconds < MIN_DURATION || durationInSeconds > MAX_DURATION) {
-            revert InvalidDuration();
-        }
+        _validateStory(title, description, imageUrl, goal, durationInSeconds);
+        id = _storeCampaign(title, description, imageUrl, goal, durationInSeconds, 0);
+    }
 
-        id = ++campaignCount;
-
+    /**
+     * @notice Cria uma campanha com categoria, local, beneficiário, capa e até 3 fotos.
+     * @dev category vai de 0 a 7. Fotos não usadas ficam como "".
+     */
+    function createCampaign(CampaignDraft calldata draft) external whenNotPaused returns (uint256 id) {
+        _validateStory(draft.title, draft.description, draft.imageUrl, draft.goal, draft.durationInSeconds);
+        _validateProfile(draft);
+        id = _storeCampaign(
+            draft.title, draft.description, draft.imageUrl, draft.goal, draft.durationInSeconds, draft.category
+        );
         Campaign storage c = _campaigns[id];
-        c.creator = msg.sender;
-        c.deadline = uint64(block.timestamp + durationInSeconds);
-        c.feeBps = uint16(feeBps); // congela a taxa vigente
-        c.goal = goal;
-        c.title = title;
-        c.description = description;
-        c.imageUrl = imageUrl;
-
-        emit CampaignCreated(id, msg.sender, title, goal, c.deadline);
+        c.location = draft.location;
+        c.beneficiary = draft.beneficiary;
+        c.gallery1 = draft.gallery1;
+        c.gallery2 = draft.gallery2;
+        c.gallery3 = draft.gallery3;
     }
 
     /// @notice Contribui com ETH (msg.value) para uma campanha ativa.
@@ -201,6 +249,8 @@ contract Crowdfunding is Ownable2Step, Pausable, ReentrancyGuard {
         if (block.timestamp >= c.deadline) revert CampaignEnded();
         if (msg.value == 0) revert ZeroContribution();
 
+        // Conta a pessoa uma vez, mesmo que ela contribua de novo. Reembolso não desfaz.
+        if (contributions[id][msg.sender] == 0) c.backerCount += 1;
         c.totalRaised += msg.value;
         contributions[id][msg.sender] += msg.value;
 
@@ -260,6 +310,21 @@ contract Crowdfunding is Ownable2Step, Pausable, ReentrancyGuard {
 
         c.cancelled = true;
         emit CampaignCancelled(id, msg.sender);
+    }
+
+    /// @notice O criador publica um recado curto. Continua disponível com o contrato pausado.
+    function postUpdate(uint256 id, string calldata message) external exists(id) {
+        Campaign storage c = _campaigns[id];
+        if (msg.sender != c.creator) revert NotCreator();
+        if (c.cancelled) revert CampaignIsCancelled();
+
+        uint256 length = bytes(message).length;
+        if (length == 0) revert EmptyUpdate();
+        if (length > MAX_UPDATE_LENGTH) revert UpdateTooLong();
+        if (_updates[id].length >= MAX_UPDATES) revert TooManyUpdates();
+
+        _updates[id].push(Update({timestamp: uint64(block.timestamp), message: message}));
+        emit UpdatePosted(id, msg.sender, message);
     }
 
     // ---------------------------------------------------------------------
@@ -328,9 +393,59 @@ contract Crowdfunding is Ownable2Step, Pausable, ReentrancyGuard {
         return _status(_campaigns[id]);
     }
 
+    /// @notice Atualizações publicadas pelo criador, da mais antiga para a mais nova.
+    function getUpdates(uint256 id) external view exists(id) returns (Update[] memory) {
+        return _updates[id];
+    }
+
     // ---------------------------------------------------------------------
     // Internas
     // ---------------------------------------------------------------------
+
+    function _validateStory(
+        string calldata title,
+        string calldata description,
+        string calldata imageUrl,
+        uint256 goal,
+        uint256 durationInSeconds
+    ) private pure {
+        if (bytes(title).length == 0) revert EmptyTitle();
+        if (bytes(title).length > MAX_TITLE_LENGTH) revert TitleTooLong();
+        if (bytes(description).length > MAX_DESCRIPTION_LENGTH) revert DescriptionTooLong();
+        if (bytes(imageUrl).length > MAX_IMAGE_URL_LENGTH) revert ImageUrlTooLong();
+        if (goal == 0) revert InvalidGoal();
+        if (durationInSeconds < MIN_DURATION || durationInSeconds > MAX_DURATION) revert InvalidDuration();
+    }
+
+    function _validateProfile(CampaignDraft calldata draft) private pure {
+        if (draft.category >= CATEGORY_COUNT) revert InvalidCategory();
+        if (bytes(draft.location).length > MAX_LOCATION_LENGTH) revert LocationTooLong();
+        if (bytes(draft.beneficiary).length > MAX_BENEFICIARY_LENGTH) revert BeneficiaryTooLong();
+        if (bytes(draft.gallery1).length > MAX_IMAGE_URL_LENGTH) revert ImageUrlTooLong();
+        if (bytes(draft.gallery2).length > MAX_IMAGE_URL_LENGTH) revert ImageUrlTooLong();
+        if (bytes(draft.gallery3).length > MAX_IMAGE_URL_LENGTH) revert ImageUrlTooLong();
+    }
+
+    function _storeCampaign(
+        string calldata title,
+        string calldata description,
+        string calldata imageUrl,
+        uint256 goal,
+        uint256 durationInSeconds,
+        uint8 category
+    ) private returns (uint256 id) {
+        id = ++campaignCount;
+        Campaign storage c = _campaigns[id];
+        c.creator = msg.sender;
+        c.deadline = uint64(block.timestamp + durationInSeconds);
+        c.feeBps = uint16(feeBps); // congela a taxa vigente
+        c.category = category;
+        c.goal = goal;
+        c.title = title;
+        c.description = description;
+        c.imageUrl = imageUrl;
+        emit CampaignCreated(id, msg.sender, title, goal, c.deadline, category);
+    }
 
     function _status(Campaign storage c) private view returns (Status) {
         if (c.cancelled) return Status.Cancelled;
@@ -351,5 +466,13 @@ contract Crowdfunding is Ownable2Step, Pausable, ReentrancyGuard {
         v.deadline = c.deadline;
         v.feeBps = c.feeBps;
         v.status = _status(c);
+        v.backerCount = c.backerCount;
+        v.category = c.category;
+        v.location = c.location;
+        v.beneficiary = c.beneficiary;
+        v.gallery1 = c.gallery1;
+        v.gallery2 = c.gallery2;
+        v.gallery3 = c.gallery3;
+        v.updateCount = _updates[id].length;
     }
 }

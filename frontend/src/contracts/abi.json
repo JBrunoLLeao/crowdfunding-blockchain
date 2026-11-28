@@ -17,6 +17,11 @@
   },
   {
     "inputs": [],
+    "name": "BeneficiaryTooLong",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "CampaignEnded",
     "type": "error"
   },
@@ -43,6 +48,11 @@
   {
     "inputs": [],
     "name": "EmptyTitle",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "EmptyUpdate",
     "type": "error"
   },
   {
@@ -82,12 +92,22 @@
   },
   {
     "inputs": [],
+    "name": "InvalidCategory",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "InvalidDuration",
     "type": "error"
   },
   {
     "inputs": [],
     "name": "InvalidGoal",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "LocationTooLong",
     "type": "error"
   },
   {
@@ -139,7 +159,17 @@
   },
   {
     "inputs": [],
+    "name": "TooManyUpdates",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "TransferFailed",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "UpdateTooLong",
     "type": "error"
   },
   {
@@ -198,6 +228,12 @@
         "internalType": "uint256",
         "name": "deadline",
         "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint8",
+        "name": "category",
+        "type": "uint8"
       }
     ],
     "name": "CampaignCreated",
@@ -372,6 +408,31 @@
       },
       {
         "indexed": false,
+        "internalType": "string",
+        "name": "message",
+        "type": "string"
+      }
+    ],
+    "name": "UpdatePosted",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "id",
+        "type": "uint256"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "creator",
+        "type": "address"
+      },
+      {
+        "indexed": false,
         "internalType": "uint256",
         "name": "amount",
         "type": "uint256"
@@ -385,6 +446,32 @@
     ],
     "name": "Withdrawn",
     "type": "event"
+  },
+  {
+    "inputs": [],
+    "name": "CATEGORY_COUNT",
+    "outputs": [
+      {
+        "internalType": "uint8",
+        "name": "",
+        "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "MAX_BENEFICIARY_LENGTH",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
   },
   {
     "inputs": [],
@@ -427,6 +514,19 @@
   },
   {
     "inputs": [],
+    "name": "MAX_GALLERY",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "MAX_IMAGE_URL_LENGTH",
     "outputs": [
       {
@@ -440,7 +540,46 @@
   },
   {
     "inputs": [],
+    "name": "MAX_LOCATION_LENGTH",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "MAX_TITLE_LENGTH",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "MAX_UPDATES",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "MAX_UPDATE_LENGTH",
     "outputs": [
       {
         "internalType": "uint256",
@@ -587,6 +726,82 @@
     "type": "function"
   },
   {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "string",
+            "name": "title",
+            "type": "string"
+          },
+          {
+            "internalType": "string",
+            "name": "description",
+            "type": "string"
+          },
+          {
+            "internalType": "string",
+            "name": "imageUrl",
+            "type": "string"
+          },
+          {
+            "internalType": "string",
+            "name": "location",
+            "type": "string"
+          },
+          {
+            "internalType": "string",
+            "name": "beneficiary",
+            "type": "string"
+          },
+          {
+            "internalType": "string",
+            "name": "gallery1",
+            "type": "string"
+          },
+          {
+            "internalType": "string",
+            "name": "gallery2",
+            "type": "string"
+          },
+          {
+            "internalType": "string",
+            "name": "gallery3",
+            "type": "string"
+          },
+          {
+            "internalType": "uint8",
+            "name": "category",
+            "type": "uint8"
+          },
+          {
+            "internalType": "uint256",
+            "name": "goal",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "durationInSeconds",
+            "type": "uint256"
+          }
+        ],
+        "internalType": "struct Crowdfunding.CampaignDraft",
+        "name": "draft",
+        "type": "tuple"
+      }
+    ],
+    "name": "createCampaign",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "id",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
     "inputs": [],
     "name": "feeBps",
     "outputs": [
@@ -660,6 +875,46 @@
             "internalType": "enum Crowdfunding.Status",
             "name": "status",
             "type": "uint8"
+          },
+          {
+            "internalType": "uint256",
+            "name": "backerCount",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "category",
+            "type": "uint256"
+          },
+          {
+            "internalType": "string",
+            "name": "location",
+            "type": "string"
+          },
+          {
+            "internalType": "string",
+            "name": "beneficiary",
+            "type": "string"
+          },
+          {
+            "internalType": "string",
+            "name": "gallery1",
+            "type": "string"
+          },
+          {
+            "internalType": "string",
+            "name": "gallery2",
+            "type": "string"
+          },
+          {
+            "internalType": "string",
+            "name": "gallery3",
+            "type": "string"
+          },
+          {
+            "internalType": "uint256",
+            "name": "updateCount",
+            "type": "uint256"
           }
         ],
         "internalType": "struct Crowdfunding.CampaignView",
@@ -736,6 +991,46 @@
             "internalType": "enum Crowdfunding.Status",
             "name": "status",
             "type": "uint8"
+          },
+          {
+            "internalType": "uint256",
+            "name": "backerCount",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "category",
+            "type": "uint256"
+          },
+          {
+            "internalType": "string",
+            "name": "location",
+            "type": "string"
+          },
+          {
+            "internalType": "string",
+            "name": "beneficiary",
+            "type": "string"
+          },
+          {
+            "internalType": "string",
+            "name": "gallery1",
+            "type": "string"
+          },
+          {
+            "internalType": "string",
+            "name": "gallery2",
+            "type": "string"
+          },
+          {
+            "internalType": "string",
+            "name": "gallery3",
+            "type": "string"
+          },
+          {
+            "internalType": "uint256",
+            "name": "updateCount",
+            "type": "uint256"
           }
         ],
         "internalType": "struct Crowdfunding.CampaignView[]",
@@ -765,6 +1060,37 @@
         "internalType": "enum Crowdfunding.Status",
         "name": "",
         "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "id",
+        "type": "uint256"
+      }
+    ],
+    "name": "getUpdates",
+    "outputs": [
+      {
+        "components": [
+          {
+            "internalType": "uint64",
+            "name": "timestamp",
+            "type": "uint64"
+          },
+          {
+            "internalType": "string",
+            "name": "message",
+            "type": "string"
+          }
+        ],
+        "internalType": "struct Crowdfunding.Update[]",
+        "name": "",
+        "type": "tuple[]"
       }
     ],
     "stateMutability": "view",
@@ -814,6 +1140,24 @@
       }
     ],
     "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "id",
+        "type": "uint256"
+      },
+      {
+        "internalType": "string",
+        "name": "message",
+        "type": "string"
+      }
+    ],
+    "name": "postUpdate",
+    "outputs": [],
+    "stateMutability": "nonpayable",
     "type": "function"
   },
   {

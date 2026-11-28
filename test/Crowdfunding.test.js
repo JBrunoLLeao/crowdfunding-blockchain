@@ -5,6 +5,26 @@ const { time, loadFixture } = require("@nomicfoundation/hardhat-toolbox/network-
 const DAY = 24 * 60 * 60;
 const GOAL = ethers.parseEther("10");
 const FEE_BPS = 250n; // 2,5%
+const FULL_CREATE =
+  "createCampaign((string,string,string,string,string,string,string,string,uint8,uint256,uint256))";
+
+function createFull(cf, signer, fields) {
+  const gallery = fields.gallery ?? ["", "", ""];
+  const fn = cf.connect(signer).getFunction(FULL_CREATE);
+  return fn({
+    title: fields.title,
+    description: fields.description ?? "",
+    imageUrl: fields.imageUrl ?? "",
+    location: fields.location ?? "",
+    beneficiary: fields.beneficiary ?? "",
+    gallery1: gallery[0] ?? "",
+    gallery2: gallery[1] ?? "",
+    gallery3: gallery[2] ?? "",
+    category: fields.category ?? 0,
+    goal: fields.goal ?? GOAL,
+    durationInSeconds: fields.duration ?? 7 * DAY,
+  });
+}
 const feeOf = (amount, bps = FEE_BPS) => (amount * bps) / 10_000n;
 const Status = { Active: 0n, Successful: 1n, Failed: 2n, Cancelled: 3n, Completed: 4n };
 
@@ -78,6 +98,10 @@ describe("Crowdfunding", function () {
       expect(c.goal).to.equal(GOAL);
       expect(c.feeBps).to.equal(FEE_BPS);
       expect(c.status).to.equal(Status.Active);
+      expect(c.category).to.equal(0n);
+      expect(c.backerCount).to.equal(0n);
+      expect(c.location).to.equal("");
+      expect(c.gallery1).to.equal("");
       expect(await cf.campaignCount()).to.equal(1n);
     });
 
@@ -502,6 +526,108 @@ describe("Crowdfunding", function () {
       expect(await cf.owner()).to.equal(owner.address); // ainda não mudou
       await cf.connect(alice).acceptOwnership();
       expect(await cf.owner()).to.equal(alice.address);
+    });
+  });
+
+  // --------------------------------------------------------------- ficha e fotos
+  describe("ficha da campanha", function () {
+    it("grava categoria, local, beneficiário, galeria e apoiadores únicos", async function () {
+      const { cf, creator, alice, bob } = await loadFixture(deployFixture);
+      const gallery = ["https://img/1.png", "https://img/2.png", ""];
+      await createFull(cf, creator, {
+        title: "Biblioteca",
+        description: "Uma história",
+        imageUrl: "https://img/capa.png",
+        gallery,
+        category: 1,
+        location: "Recife",
+        beneficiary: "Coletivo Ler",
+      });
+
+      const c = await cf.getCampaign(1);
+      expect(c.category).to.equal(1n);
+      expect(c.location).to.equal("Recife");
+      expect(c.beneficiary).to.equal("Coletivo Ler");
+      expect(c.imageUrl).to.equal("https://img/capa.png");
+      expect(c.gallery1).to.equal(gallery[0]);
+      expect(c.gallery2).to.equal(gallery[1]);
+      expect(c.gallery3).to.equal("");
+      expect(c.updateCount).to.equal(0n);
+
+      const [page] = await cf.getCampaigns(0, 10);
+      expect(page[0].beneficiary).to.equal("Coletivo Ler");
+      expect(page[0].gallery1).to.equal(gallery[0]);
+
+      await cf.connect(alice).contribute(1, { value: ethers.parseEther("1") });
+      await cf.connect(alice).contribute(1, { value: ethers.parseEther("1") });
+      await cf.connect(bob).contribute(1, { value: ethers.parseEther("1") });
+      expect((await cf.getCampaign(1)).backerCount).to.equal(2n);
+    });
+
+    it("rejeita categoria, textos e foto fora do limite", async function () {
+      const { cf, creator } = await loadFixture(deployFixture);
+      const tooLong = "x".repeat(301);
+      await expect(createFull(cf, creator, { title: "t", category: 8 })).to.be.revertedWithCustomError(
+        cf,
+        "InvalidCategory"
+      );
+      await expect(createFull(cf, creator, { title: "t", location: "x".repeat(81) })).to.be.revertedWithCustomError(
+        cf,
+        "LocationTooLong"
+      );
+      await expect(
+        createFull(cf, creator, { title: "t", beneficiary: "x".repeat(81) })
+      ).to.be.revertedWithCustomError(cf, "BeneficiaryTooLong");
+      await expect(
+        createFull(cf, creator, { title: "t", gallery: ["", tooLong, ""] })
+      ).to.be.revertedWithCustomError(cf, "ImageUrlTooLong");
+    });
+  });
+
+  // ------------------------------------------------------------------ updates
+  describe("postUpdate", function () {
+    it("criador publica e a leitura devolve o recado", async function () {
+      const { cf, creator, id } = await loadFixture(campaignFixture);
+      await expect(cf.connect(creator).postUpdate(id, "O terreno foi limpo."))
+        .to.emit(cf, "UpdatePosted")
+        .withArgs(id, creator.address, "O terreno foi limpo.");
+
+      const updates = await cf.getUpdates(id);
+      expect(updates.length).to.equal(1);
+      expect(updates[0].message).to.equal("O terreno foi limpo.");
+      expect(updates[0].timestamp).to.be.gt(0n);
+      expect((await cf.getCampaign(id)).updateCount).to.equal(1n);
+    });
+
+    it("só o criador publica, com texto e dentro do limite", async function () {
+      const { cf, creator, alice, id } = await loadFixture(campaignFixture);
+      await expect(cf.connect(alice).postUpdate(id, "oi")).to.be.revertedWithCustomError(cf, "NotCreator");
+      await expect(cf.connect(creator).postUpdate(id, "")).to.be.revertedWithCustomError(cf, "EmptyUpdate");
+      await expect(cf.connect(creator).postUpdate(id, "x".repeat(281))).to.be.revertedWithCustomError(
+        cf,
+        "UpdateTooLong"
+      );
+    });
+
+    it("bloqueia recado em campanha cancelada e depois de 12 publicações", async function () {
+      const { cf, creator, id } = await loadFixture(campaignFixture);
+      for (let i = 0; i < 12; i++) {
+        await cf.connect(creator).postUpdate(id, `nota ${i}`);
+      }
+      await expect(cf.connect(creator).postUpdate(id, "demais")).to.be.revertedWithCustomError(cf, "TooManyUpdates");
+
+      await cf.connect(creator).createCampaign("Outra", "", "", GOAL, 7 * DAY);
+      await cf.connect(creator).cancelCampaign(2);
+      await expect(cf.connect(creator).postUpdate(2, "tchau")).to.be.revertedWithCustomError(
+        cf,
+        "CampaignIsCancelled"
+      );
+    });
+
+    it("continua disponível com o contrato pausado", async function () {
+      const { cf, owner, creator, id } = await loadFixture(campaignFixture);
+      await cf.connect(owner).pause();
+      await expect(cf.connect(creator).postUpdate(id, "ainda dá para avisar")).to.not.be.reverted;
     });
   });
 
